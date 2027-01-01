@@ -1,0 +1,11 @@
+function run_tests()
+%RUN_TESTS  Checks of the fault model, the strength estimate, the spin mode and the agent. About 1 min.
+a = aircraft(); g = design_gains(a); wp = [0 0 10 5]; c = controller(a,wp,g,struct('realloc',1)); [~,~,top] = spin_gains(a); report('spin mode: slowest closed-loop pole',max(top),-3,'1/s');
+e = zeros(1,4); for m = 1:4, A{m} = a; A{m}.health(m) = 0.5; A{m}.fail_at = 1; end, start(A,repmat({c},1,4),1:4); o = env_mex('step',ones(5,4),8000); for m = 1:4, e(m) = abs(o(6+m,m)-0.5)+max(abs(o(6+setdiff(1:4,m),m)-0.97)); end, report('each motor at half strength is found: error',max(e),0.06,'');
+for m = 1:4, A{m}.health(m) = 0; end, start(A,repmat({c},1,4),1:4); [o,L] = env_mex('step',ones(5,4),12000); report('each motor dead: right one given up',sum(o(26,:)~=1:4),0,''); report('   flights lost',4-sum(o(17,:)),0,''); d = squeeze(sqrt(sum((L(1:3,9000:end,:)-L(4:6,9000:end,:)).^2,1))); report('   distance to the hover point 8 s later',max(d(:)),1.5,'m'); s = squeeze(mean(L(16,9000:end,:))); report('   the frame spins: left and right motors in opposite directions',double(any(sign(s')~=sign(s(1))*[1 -1 1 -1])),0,''); fprintf('     spin %s rad/s\n',sprintf('%.1f ',s));
+c0 = c; c0.realloc = 0; start(A,repmat({c0},1,4),1:4); o = env_mex('step',ones(5,4),8000); report('plain controller with a dead motor: flights that survive',sum(o(17,:)),0,'');
+[A,C] = make_flights(40,71,1); [~,~] = evaluate(A,C,[]); start(A,C,1:40); o = env_mex('step',ones(5,40),16000); report('false alarms in 40 healthy flights',sum(o(26,:)>0),0,'');
+load data/agent2.mat B; f = load('data/fixed.mat'); [A,C] = make_flights(60,72,3); r = evaluate(A,C,B); q = evaluate(A,C,[]); report('agent, dead motor: flights lost of 60',sum(~r.alive),1,''); report('   distance to the route, against the hand-made gains',mean(r.err)/mean(q.err),0.9,'');
+p = rmfield(B,'s'); X = randn(14,7); [y,c] = net(p,X); h = 1e-6; w = randn(5,7); p2 = p; p2.W1(3,4) = p2.W1(3,4)+h; n = (sum(sum(w.*net(p2,X)))-sum(sum(w.*y)))/h; d = (p.W2'*((p.W3'*w).*(1-c{3}.^2))).*(1-c{2}.^2); G = d*c{1}'; report('gradient of the network',abs(G(3,4)/n-1),1e-3,'');
+end
+function report(n,v,lim,u), s = {'FAIL','PASS'}; fprintf('%s %s: %.3g %s (limit %g)\n',s{(v<=lim)+1},n,v,u,lim); assert(v<=lim,'%s',n); end
